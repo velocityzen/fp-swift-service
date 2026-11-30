@@ -76,23 +76,16 @@ jobs:
   linux:
     name: Property tests Linux ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # Room for three attempts: one takes about 18 minutes on aarch64.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
             runner: ubuntu-latest
-          # One test at a time. Run together, the properties crash here
-          # about every other night, and only here: a libdispatch worker
-          # dereferences DISPATCH_OBJECT_LISTLESS (0xffffffff89abcdff), a
-          # race under heavy load in the toolchain, not in this package's
-          # code (MM-59). It struck while gateHoldsUnderConcurrentUse ran
-          # beside other properties. fp-swift-bracket's nightly hit the same
-          # crash, and running serially cured it there.
           - arch: aarch64
             runner: ubuntu-24.04-arm
-            serial: true
     container:
       image: swift:6.4
     steps:
@@ -104,18 +97,29 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
+      # Retried on one crash only. On Linux aarch64 a libdispatch worker
+      # sometimes dereferences DISPATCH_OBJECT_LISTLESS (0xffffffff89abcdff)
+      # under heavy task creation and cancellation: a toolchain bug, still
+      # in Swift 6.4.3, that a loop with none of this package's code hits
+      # too (MM-59). gateHoldsUnderConcurrentUse triggers it on its own, so
+      # running the properties one at a time doesn't help. A run that
+      # crashed so, with no issue recorded before the crash, runs again with
+      # fresh inputs, up to three attempts; any other failure fails at once.
       - name: Property tests (${{ env.HEGEL_DEFAULT_PROFILE }} profile)
         shell: bash
-        env:
-          SERIAL: ${{ matrix.serial || false }}
         run: |
           set -o pipefail
-          args=(--filter PropertyTests)
-          if [ "$SERIAL" = true ]; then
-            args+=(--no-parallel)
-          fi
-          HEGEL_STATISTICS=1 swift test "${args[@]}" 2>&1 \
-            | tee "$RUNNER_TEMP/property-tests.log"
+          log="$RUNNER_TEMP/property-tests.log"
+          for attempt in 1 2 3; do
+            if HEGEL_STATISTICS=1 swift test --filter PropertyTests 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if ! grep -q 0xffffffff89abcdff "$log" || grep -q "recorded an issue" "$log"; then
+              exit 1
+            fi
+            echo "::warning::Attempt $attempt crashed in libdispatch (MM-59), not in a property"
+          done
+          exit 1
 
       - name: Show failures
         if: failure()
