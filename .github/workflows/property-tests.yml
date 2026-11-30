@@ -83,8 +83,16 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-latest
+          # One test at a time. Run together, the properties crash here
+          # about every other night, and only here: a libdispatch worker
+          # dereferences DISPATCH_OBJECT_LISTLESS (0xffffffff89abcdff), a
+          # race under heavy load in the toolchain, not in this package's
+          # code (MM-59). It struck while gateHoldsUnderConcurrentUse ran
+          # beside other properties. fp-swift-bracket's nightly hit the same
+          # crash, and running serially cured it there.
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            serial: true
     container:
       image: swift:6.4
     steps:
@@ -98,9 +106,15 @@ jobs:
 
       - name: Property tests (${{ env.HEGEL_DEFAULT_PROFILE }} profile)
         shell: bash
+        env:
+          SERIAL: ${{ matrix.serial || false }}
         run: |
           set -o pipefail
-          HEGEL_STATISTICS=1 swift test --filter PropertyTests 2>&1 \
+          args=(--filter PropertyTests)
+          if [ "$SERIAL" = true ]; then
+            args+=(--no-parallel)
+          fi
+          HEGEL_STATISTICS=1 swift test "${args[@]}" 2>&1 \
             | tee "$RUNNER_TEMP/property-tests.log"
 
       - name: Show failures
