@@ -17,10 +17,9 @@
         ///
         /// Shutdown is requested before the call, at a drawn step of the
         /// operation, or never; the caller is cancelled at a drawn step. An
-        /// operation that has requested shutdown waits to be cancelled, so a
-        /// cancel that never comes is a stall. (One requested before the call
-        /// may still finish first: the operation starts before the call sees
-        /// the request.)
+        /// operation that runs with shutdown requested, before the call or by
+        /// one of its steps, waits to be cancelled, so a cancel that never
+        /// comes is a stall.
         @Test(.hegel(testCases: 500))
         func withCancellationReturnsTheOperationsResult() async throws {
             try await property(reaching: CancellationReach.all) { tc in
@@ -79,7 +78,7 @@
                 let shutdown = Shutdown()
                 let log = Log()
                 if work.requestAt == .before { shutdown.request() }
-                _ = await withShutdownHandler(
+                let result = await withShutdownHandler(
                     on: shutdown,
                     { log.append("handler") },
                     operation: {
@@ -91,6 +90,11 @@
 
                 let trace = log.all
                 let handlers = trace.count { $0 == "handler" }
+                let returned = try #require(trace.firstIndex { $0.hasPrefix("returned ") })
+                #expect(
+                    result == work.result(in: trace[returned]),
+                    "the result isn't the operation's"
+                )
                 #expect(handlers <= 1, "the handler ran \(handlers) times")
                 switch work.requestAt {
                     case .before:
@@ -124,7 +128,8 @@
 
     /// An operation: some steps, each a suspension, that stops at the first
     /// step that finds its task cancelled; one step may request shutdown and
-    /// then wait to be cancelled. Its result says how it ended.
+    /// then wait to be cancelled, and one that starts with shutdown requested
+    /// waits first. Its result says how it ended.
     struct Work: Sendable, CustomStringConvertible {
         enum Request: Sendable, Equatable {
             case before
@@ -140,8 +145,9 @@
         var description: String { "\(steps) steps, request \(requestAt), fails \(fails)" }
 
         /// Runs it, recording each step, the request, and how it returned.
-        /// After its request, it waits to be cancelled, unless
-        /// `waitingToBeCancelled` is false: nothing cancels it then.
+        /// After its request, or first if shutdown was requested before it,
+        /// it waits to be cancelled, unless `waitingToBeCancelled` is false:
+        /// nothing cancels it then.
         @concurrent
         func run(
             _ shutdown: Shutdown,
@@ -150,6 +156,8 @@
             checkpoint: @Sendable (Int) -> Void
         ) async -> Result<String, TestError> {
             var how = "finished"
+            // A shutdown never requested: returns once cancelled.
+            if requestAt == .before, waitingToBeCancelled { await Shutdown().requested }
             for step in 0..<steps {
                 if requestAt == .step(step) {
                     log.append("request \(step)")

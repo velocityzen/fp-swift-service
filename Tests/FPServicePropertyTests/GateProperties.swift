@@ -377,11 +377,13 @@
             }
         }
         .rule("suspend a task") { g, tc in
-            let (id, waiter) = await suspend(on: g.gate, endAtOnce: false)
+            let endAtOnce = try tc.draw(.bool(probability: 0.2), named: "endAtOnce")
+            let (id, waiter) = await suspend(on: g.gate, endAtOnce: endAtOnce)
             if let id {
-                g.state.withLock { $0.waiters[id] = waiter }
+                if !endAtOnce { g.state.withLock { $0.waiters[id] = waiter } }
                 try g.ids.add(id, using: tc)
-            } else {
+            }
+            if id == nil || endAtOnce {
                 #expect(await waiter.resumes(), "a task not resumed at once")
             }
         }
@@ -396,9 +398,13 @@
         }
         .rule("open", weight: 0.3) { g, _ in
             if g.gate.open() { g.state.withLock { $0.opens += 1 } }
+            #expect(g.gate.isOpen, "closed after open()")
         }
         .rule("openUnlessCallbacks", weight: 0.3) { g, _ in
-            _ = g.gate.openUnlessCallbacks()
+            // The gate only opens, so once reported open it stays open.
+            if g.gate.openUnlessCallbacks() {
+                #expect(g.gate.isOpen, "openUnlessCallbacks() reported a closed gate open")
+            }
         }
         .invariant("one open") { g, _ in
             #expect(g.state.withLock { $0.opens } <= 1)

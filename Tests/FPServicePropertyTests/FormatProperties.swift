@@ -49,6 +49,7 @@
             Duration(attoseconds: second - microsecond / 2 - 1),
             Duration(attoseconds: second - microsecond / 2), .seconds(1),
             Duration(attoseconds: 2 * second - second / 2000), .milliseconds(1500), .seconds(-1),
+            Duration(secondsComponent: .max, attosecondsComponent: 999_999_999_999_999_999),
         ].map { ["duration": $0] }
     }
 
@@ -63,13 +64,13 @@
             Gen.integer(in: 0...999_999_999_999_999_999)
         )
 
-        /// Seconds a stop takes, a day, a century, or any: `format` traps
-        /// only where rounding up passes `Int64.max` seconds.
+        /// Seconds a stop takes, a day, a century, or any, up to the most a
+        /// `Duration` holds, where rounding up passes `Int64.max`.
         static let seconds: Gen<Int64> = .oneOf(
-            .element(of: [0, 1, 9]),
+            .element(of: [0, 1, 9, .max]),
             Gen.integer(in: 0...86_400),
             Gen.integer(in: 0...3_155_760_000),
-            Gen.integer(in: 0...(Int64.max - 1))
+            Gen.integer(in: 0...Int64.max)
         )
 
         static let duration: Gen<Duration> = Hegel.zip(seconds, fraction, .bool(probability: 0.1))

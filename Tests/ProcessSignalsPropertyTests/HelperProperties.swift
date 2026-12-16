@@ -20,13 +20,18 @@
             }
         }
 
-        /// `keeping` is `filter`, in order.
+        /// `keeping` is `filter`, in order, for any predicate.
         @Test(.hegel(testCases: 1_000))
         func keepingIsFilter() throws {
             try property { tc in
                 let signals = try tc.draw(HelperGen.signals, named: "signals")
-                let modulus = try tc.draw(.int(in: 1...4), named: "modulus")
-                let isIncluded = { (signal: Int32) in Int(signal).magnitude % UInt(modulus) == 0 }
+                // Any subset of the values: one kept anywhere is kept everywhere.
+                let picks = try tc.draw(
+                    .array(of: .bool(), count: signals.count...signals.count),
+                    named: "picks"
+                )
+                let included = Set(zip(signals, picks).filter(\.1).map(\.0))
+                let isIncluded = { (signal: Int32) in included.contains(signal) }
                 #expect(signals.keeping(isIncluded) == signals.filter(isIncluded))
             }
         }

@@ -165,6 +165,11 @@
             check(events.filter { $0 == "started" }.count == 1, "started more than once")
             check(events.filter { $0 == "stopped" }.count <= 1, "stopped more than once")
             check(!events.contains("ready") || startedAll, "ready without every service acquired")
+            // The bracket tells the loop it is ready just before it serves.
+            check(
+                events.contains("ready") == (index("serve") != nil),
+                "ready told \(events.contains("ready")), serve ran \(index("serve") != nil)"
+            )
             // Each failure is told once, as it happens, and the stream ends
             // with `stopped` for a service that started, even once the caller
             // has cancelled: the cancel doesn't reach the observer.
@@ -274,8 +279,23 @@
                     check(trace.contains("served"), "shut down by serve, which never returned")
                 case nil: break
             }
-            if case .caller? = outcome.cancellationReason {
-                check(trace.contains("cancel caller"), "cancelled by a caller that never cancelled")
+            // Stage 2 begins from stage 1: a signal cancels only after the
+            // first signal or serve returning began stage 1, and a timeout
+            // fails the run.
+            let sends = trace.count { $0.hasPrefix("send ") }
+            switch outcome.cancellationReason {
+                case .caller?:
+                    check(
+                        trace.contains("cancel caller"),
+                        "cancelled by a caller that never cancelled"
+                    )
+                case .signal(let signal)?:
+                    check(trace.contains("send \(signal)"), "cancelled by \(signal), never sent")
+                    if case .signal? = outcome.shutdownReason {
+                        check(sends >= 2, "cancelled by a signal, with \(sends) sent")
+                    }
+                case .shutdownTimeout?: check(false, "succeeded, though the timeout cancelled it")
+                case nil: break
             }
         }
     }

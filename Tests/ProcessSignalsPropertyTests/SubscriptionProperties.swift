@@ -304,7 +304,7 @@
             let requested = try tc.draw(SignalGen.requested, named: "requested")
             let (id, signals) = await m.streams.subscribe(requested)
             #expect(
-                Set(signals) == Set(requested.filter(ours.contains)),
+                signals == requested.withoutRepeats().filter(ours.contains),
                 "subscribed to \(signals)"
             )
             m.subscribed[id] = signals

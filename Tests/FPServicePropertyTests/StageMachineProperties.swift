@@ -96,9 +96,15 @@
             .just(nil),
             .element(of: [[1234], [SIGTERM, 1234]])
         )
+        /// Up to an hour, in nanoseconds: the model computes durations
+        /// exactly, so any will do.
+        static let duration: Gen<Duration> = Gen.int(in: 0...3_600_000_000_000).map {
+            Duration.nanoseconds($0)
+        }
         static let timeout: Gen<Duration?> = .oneOf(
             .just(nil),
-            .element(of: [.zero, .milliseconds(250), .seconds(1)])
+            .element(of: [.zero, .milliseconds(250), .seconds(1)]),
+            duration.map { Optional($0) }
         )
         /// Some failures first, so a failure shrinks toward the mix; then none
         /// and all.
@@ -126,10 +132,12 @@
             )
         }
 
-        /// Mostly the same instant, so inputs coincide; sometimes later.
+        /// Mostly the same instant, so inputs coincide; sometimes later, by
+        /// a round step or any time.
         static let advance: Gen<Duration> = .oneOf(
             .just(.zero),
-            .element(of: [.milliseconds(250), .seconds(1), .seconds(30)])
+            .element(of: [.milliseconds(250), .seconds(1), .seconds(30)]),
+            duration
         )
 
         static let signal: Gen<Int32> = .element(of: [SIGTERM, SIGINT, SIGHUP])
