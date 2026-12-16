@@ -23,7 +23,7 @@ jobs:
   # first; every other job waits for it.
   zizmor:
     name: zizmor
-    uses: velocityzen/actions/.github/workflows/zizmor.yml@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
 
   lint:
     name: Lint
@@ -40,7 +40,7 @@ jobs:
 
       # swift-format comes with the toolchain, so it is pinned with it.
       - name: Set up Swift
-        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/setup-swift@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           swift-version: "6.4"
 
@@ -86,7 +86,7 @@ jobs:
       # The runner's default Xcode may ship an older Swift; install the exact
       # toolchain so macOS and Linux build with the same compiler.
       - name: Set up Swift
-        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/setup-swift@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           swift-version: "6.4"
 
@@ -97,13 +97,13 @@ jobs:
         run: swift build -v
 
       - name: Test
-        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/swift-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
 
       # The concurrency pool with one thread, the narrowest it gets (the
       # simulators can have one or two): anything that holds a pool thread
       # while it waits hangs here every time, not now and then.
       - name: Test with a one-thread concurrency pool
-        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/swift-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         env:
           LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
 
@@ -112,7 +112,7 @@ jobs:
       # so TSan misses that acquire and reports races on state the mutex
       # guards (Swift 6.4.1).
       - name: Test with Thread Sanitizer
-        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/swift-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           arguments: --sanitize=thread
 
@@ -152,9 +152,14 @@ jobs:
           swift --version
 
       # Every test but the ones that launch a process (macOS, Linux and
-      # Android only): the simulators can't run the fixture.
+      # Android only): the simulators can't run the fixture. On the first
+      # simulator of its kind that Xcode can test on and that boots, newest
+      # OS first.
       - name: Test on the ${{ matrix.platform }} Simulator
-        run: .github/scripts/test-simulator.sh "${{ matrix.device }}"
+        uses: velocityzen/actions/xcode-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+        with:
+          device: ${{ matrix.device }}
+          scheme: fp-swift-service-Package
 
   linux:
     name: Test Linux ${{ matrix.arch }} (Swift ${{ matrix.swift }})
@@ -190,7 +195,7 @@ jobs:
         run: swift build -v
 
       - name: Test
-        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/swift-test@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           arguments: --enable-code-coverage
 
@@ -254,7 +259,7 @@ jobs:
       # It installs curl first: the swift image removes it once its
       # toolchain is in.
       - name: Install the Static Linux SDK
-        uses: velocityzen/actions/swift-sdk@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/swift-sdk@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           url: ${{ env.STATIC_SDK_URL }}
           sha256: ${{ env.STATIC_SDK_SHA256 }}
@@ -304,12 +309,12 @@ jobs:
           persist-credentials: false
 
       - name: Set up Swift
-        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/setup-swift@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
 
       - name: Install the Swift SDK for Android
-        uses: velocityzen/actions/swift-sdk@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        uses: velocityzen/actions/swift-sdk@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
         with:
           url: ${{ env.ANDROID_SDK_URL }}
           sha256: ${{ env.ANDROID_SDK_SHA256 }}
