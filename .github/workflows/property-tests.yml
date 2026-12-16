@@ -5,7 +5,9 @@ name: Property tests
 # state machines are slowest). Pushes and pull requests run them
 # in the Test jobs of ci.yml, at each property's own count, with CI's
 # derandomized profile, so they see the same inputs every time; this run is
-# where new inputs come from.
+# where new inputs come from. velocityzen/actions' swift-nightly runs them
+# with hegel.toml's nightly profile, on macOS and on Linux x86_64 and
+# aarch64.
 on:
   schedule:
     # Daily at 06:41 UTC, off the hour, when scheduled runs pile up.
@@ -20,83 +22,26 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Selects hegel.toml's nightly profile, randomized, over CI's.
-  HEGEL_DEFAULT_PROFILE: nightly
-  # Multiplies each property's own count, so the costs stay relative: the
-  # real-signal state machines' 200 and 300 become 5,000 and 7,500, the pure
-  # helpers' 1,000 and 2,000 become 25,000 and 50,000. At 25 the macOS job
-  # takes about as long as 10,000 cases each did (29 minutes); 50 would come
-  # near its 60-minute limit. HEGEL_TEST_CASES would still win over it.
-  HEGEL_TEST_CASES_SCALE: "25"
-
 jobs:
-  macos:
-    name: Property tests macOS
-    # Package.swift needs macOS 27, which only the xcode-27 image (a public
-    # preview) runs; macos-26 can't launch what it builds.
-    runs-on: xcode-27
-    env:
-      # The SDK swift.org's toolchain builds against: Xcode 27.1's, as in
-      # the simulator jobs, so a change of the image's default Xcode cannot
+  nightly:
+    name: Property tests
+    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+    with:
+      swift-version: "6.4"
+      arguments: --filter PropertyTests
+      # Multiplies each property's own count, so the costs stay relative:
+      # the real-signal state machines' 200 and 300 become 5,000 and 7,500,
+      # the pure helpers' 1,000 and 2,000 become 25,000 and 50,000. At 25 the
+      # macOS job takes about as long as 10,000 cases each did (29 minutes);
+      # 50 would come near an hour. HEGEL_TEST_CASES would still win over it.
+      scale: "25"
+      # Package.swift needs macOS 27, which only the xcode-27 image (a public
+      # preview) runs; macos-26 can't launch what it builds. The SDK
+      # swift.org's toolchain builds against is Xcode 27.1's, as in the
+      # simulator jobs, so a change of the image's default Xcode cannot
       # change it.
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Swift
-        uses: $/.github/actions/setup-swift
-        with:
-          swift-version: "6.4"
-
-      - name: Property tests (${{ env.HEGEL_DEFAULT_PROFILE }} profile)
-        shell: bash
-        run: |
-          set -o pipefail
-          HEGEL_STATISTICS=1 swift test --filter PropertyTests 2>&1 \
-            | tee "$RUNNER_TEMP/property-tests.log"
-
-      # Each failure's report, from the issue through its test's "failed
-      # after" line. A Hegel report ends with the trait that replays it, so
-      # the failing case can be run locally. A report can be any length: a
-      # draw may print across many lines.
-      - name: Show failures
-        if: failure()
-        run: |
-          awk '
-            /recorded an issue/ { shown = 0; on = 1 }
-            on { print; shown++ }
-            on && (/failed after/ || shown >= 200) { on = 0; print "" }
-          ' "$RUNNER_TEMP/property-tests.log" | cut -c1-400
-
-  linux:
-    name: Property tests Linux ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    # Room for three attempts: one takes about 18 minutes on aarch64.
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-latest
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    container:
-      image: swift:6.4
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Show Swift version
-        run: swift --version
-
+      macos-runner: xcode-27
+      xcode: /Applications/Xcode_27.1.app
       # Retried on one crash only. On Linux aarch64 a libdispatch worker
       # dereferences DISPATCH_OBJECT_LISTLESS (0xffffffff89abcdff) under
       # heavy task creation and cancellation: a toolchain bug, still in
@@ -108,28 +53,6 @@ jobs:
       # with fresh inputs, up to three attempts. If all three crash so, the
       # job passes with a warning: the crash is the toolchain's, and macOS
       # and x86_64 still ran every property. Any other failure fails at once.
-      - name: Property tests (${{ env.HEGEL_DEFAULT_PROFILE }} profile)
-        shell: bash
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/property-tests.log"
-          for attempt in 1 2 3; do
-            if HEGEL_STATISTICS=1 swift test --filter PropertyTests 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if ! grep -q 0xffffffff89abcdff "$log" || grep -q "recorded an issue" "$log"; then
-              exit 1
-            fi
-            echo "::warning::Attempt $attempt crashed in libdispatch (MM-59), not in a property"
-          done
-          echo "::warning::Every attempt crashed in libdispatch (MM-59); passing, as no property failed"
-
-      - name: Show failures
-        if: failure()
-        shell: bash
-        run: |
-          awk '
-            /recorded an issue/ { shown = 0; on = 1 }
-            on { print; shown++ }
-            on && (/failed after/ || shown >= 200) { on = 0; print "" }
-          ' "$RUNNER_TEMP/property-tests.log" | cut -c1-400
+      retry-on: "0xffffffff89abcdff"
+      # Room for three attempts: one takes about 18 minutes on aarch64.
+      timeout-minutes: 90

@@ -20,7 +20,7 @@ jobs:
   # first; every other job waits for it.
   zizmor:
     name: zizmor
-    uses: $/.github/workflows/zizmor.yml
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
 
   compare:
     name: Compare benchmarks
@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Swift
-        uses: $/.github/actions/setup-swift
+        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
         with:
           swift-version: "6.4"
 

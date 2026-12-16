@@ -14,15 +14,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Swift is swift.org's: installed by .github/actions/setup-swift on the
-# runners, or the image's in the Linux containers (the simulator jobs use
-# Xcode's). The longer shell steps are in .github/scripts.
+# Swift is swift.org's: installed by velocityzen/actions' setup-swift on the
+# macOS and Linux runners and by compnerd/gha-setup-swift on Windows, or the
+# image's in the Linux containers (the simulator jobs use Xcode's). The
+# longer shell steps are in .github/scripts.
 jobs:
   # When a change touches .github, zizmor audits the workflows and actions
   # first; every other job waits for it.
   zizmor:
     name: zizmor
-    uses: $/.github/workflows/zizmor.yml
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
 
   lint:
     name: Lint
@@ -39,7 +40,7 @@ jobs:
 
       # swift-format comes with the toolchain, so it is pinned with it.
       - name: Set up Swift
-        uses: $/.github/actions/setup-swift
+        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
         with:
           swift-version: "6.4"
 
@@ -85,7 +86,7 @@ jobs:
       # The runner's default Xcode may ship an older Swift; install the exact
       # toolchain so macOS and Linux build with the same compiler.
       - name: Set up Swift
-        uses: $/.github/actions/setup-swift
+        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
         with:
           swift-version: "6.4"
 
@@ -96,22 +97,24 @@ jobs:
         run: swift build -v
 
       - name: Test
-        run: swift test
+        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
 
       # The concurrency pool with one thread, the narrowest it gets (the
       # simulators can have one or two): anything that holds a pool thread
       # while it waits hangs here every time, not now and then.
       - name: Test with a one-thread concurrency pool
+        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
         env:
           LIBDISPATCH_COOPERATIVE_POOL_STRICT: "1"
-        run: swift test
 
       # macOS only. On Linux, a contended `Mutex` (Synchronization) is taken
       # in `_lockSlow`, which lives in the uninstrumented standard library,
       # so TSan misses that acquire and reports races on state the mutex
       # guards (Swift 6.4.1).
       - name: Test with Thread Sanitizer
-        run: swift test --sanitize=thread
+        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        with:
+          arguments: --sanitize=thread
 
   apple:
     name: Test ${{ matrix.platform }} Simulator
@@ -187,7 +190,9 @@ jobs:
         run: swift build -v
 
       - name: Test
-        run: swift test --enable-code-coverage
+        uses: velocityzen/actions/swift-test@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        with:
+          arguments: --enable-code-coverage
 
       # The Linux signal code only builds here, so this is the only coverage
       # of it.
@@ -204,10 +209,16 @@ jobs:
         with:
           persist-credentials: false
 
+      # swift.org's Windows installer: velocityzen/actions' setup-swift is for
+      # macOS and Linux only. Windows needs the full version.
       - name: Set up Swift
-        uses: $/.github/actions/setup-swift
+        uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
-          swift-version: "6.4.2"
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+
+      - name: Show Swift version
+        run: swift --version
 
       - name: Build
         run: swift build
@@ -240,15 +251,13 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
-      # The swift image removes curl once its toolchain is in, and
-      # install-swift-sdk.sh downloads with it.
-      - name: Install curl
-        run: apt-get -q update && apt-get -q install -y curl
-
+      # It installs curl first: the swift image removes it once its
+      # toolchain is in.
       - name: Install the Static Linux SDK
-        run: |
-          .github/scripts/install-swift-sdk.sh "$STATIC_SDK_URL" "$STATIC_SDK_SHA256"
-          swift sdk list
+        uses: velocityzen/actions/swift-sdk@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        with:
+          url: ${{ env.STATIC_SDK_URL }}
+          sha256: ${{ env.STATIC_SDK_SHA256 }}
 
       - name: Resolve dependencies
         run: swift package resolve
@@ -295,18 +304,23 @@ jobs:
           persist-credentials: false
 
       - name: Set up Swift
-        uses: $/.github/actions/setup-swift
+        uses: velocityzen/actions/setup-swift@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
+
+      - name: Install the Swift SDK for Android
+        uses: velocityzen/actions/swift-sdk@306cf89815ab5b567604004a6019536aec1059bc # v1.4.0
+        with:
+          url: ${{ env.ANDROID_SDK_URL }}
+          sha256: ${{ env.ANDROID_SDK_SHA256 }}
+          sdks-path: ${{ runner.temp }}/swift-sdks
 
       # The SDK's setup script links the NDK's headers and libraries in. The
       # build itself finds the NDK through ANDROID_NDK_ROOT or
       # ANDROID_NDK_HOME first, which the image sets to an older one (whose
       # headers Swift imports differently), so both are pointed at it too.
-      - name: Install the Swift SDK for Android
+      - name: Link the Android NDK into the SDK
         run: |
-          .github/scripts/install-swift-sdk.sh "$ANDROID_SDK_URL" "$ANDROID_SDK_SHA256" \
-            --swift-sdks-path "$RUNNER_TEMP/swift-sdks"
           ndk="$(ls -d "$ANDROID_HOME/ndk/$ANDROID_NDK_MAJOR".* | tail -n 1)"
           ANDROID_NDK_HOME="$ndk" "$RUNNER_TEMP/swift-sdks/$ANDROID_SDK_ID.artifactbundle/swift-android/scripts/setup-android-sdk.sh"
           echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
